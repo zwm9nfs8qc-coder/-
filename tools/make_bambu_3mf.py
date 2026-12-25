@@ -18,13 +18,11 @@ Bambu Studio「保存项目」的输出结构（依据官方源码 src/libslic3r
   Metadata/filament_sequence.json           {"plate_1":{"sequence":[],...}}
   Metadata/plate_1.png + plate_1_small.png  512/128 缩略图（.rels 会引用）
 
-project_settings.config 不用现成模板（CLI 直接导出的模板含大量未展平的默认值），
-而是把 BambuStudio 官方仓库的系统 profile 按 Bambu PresetBundle 的顺序展平
-（inherits 链 → include 模板 → 自身键）再合并 machine+process+filament ——
-与 Bambu 自己保存时的取值完全一致。tools/bambu_profiles/BBL 是所需 profile
-继承链的闭包（17个文件，来自 bambulab/BambuStudio v02.09.02.62）；
-tools/bambu_profiles/x1c.json 是 lego-to-bambu 用真实 CLI 导出的565键清单，
-用作“键覆盖”对照。
+project_settings.config 以 lego-to-bambu 用真实 Bambu Studio CLI 导出的 a1.json
+（563键）为骨架，再用 BambuStudio 官方仓库系统 profile 的展平值覆盖修正
+（修掉 CLI 未展平导致的默认值污染），最后写入工程计算键与单色单盘后处理。
+tools/bambu_profiles/BBL 是 A1 所需 profile 继承链的闭包（来自
+bambulab/BambuStudio v02.09.02.62）。
 """
 from __future__ import annotations
 
@@ -42,7 +40,10 @@ from make_print_3mf import BASE_STL, LID_STL, index_mesh, read_stl, validate_mes
 
 CASE_DIR = os.path.join(ROOT, "双卡V1.0外壳")
 OUT_3MF = os.path.join(CASE_DIR, "双卡V1.0外壳_可直接打印.3mf")
-PROFILE_TEMPLATE = os.path.join(HERE, "bambu_profiles", "x1c.json")
+PROFILE_TEMPLATE = os.path.join(HERE, "bambu_profiles", "a1.json")
+PRINTER = "Bambu Lab A1 0.4 nozzle"
+PROCESS = "0.20mm Standard @BBL A1"
+FILAMENT = "Bambu PLA Basic @BBL A1"
 
 # ---- 与 tools/bambu_profiles 中 profile 一致的 Bambu Studio 正式版 ----
 VERSION = "02.09.02.62"
@@ -230,7 +231,7 @@ def model_rels_xml(parts) -> str:
 
 
 # ------------------------------------------------------- model_settings.config
-def model_settings_xml(parts) -> str:
+def model_settings_xml(parts, bed_type: str) -> str:
     out = ['<?xml version="1.0" encoding="UTF-8"?>\n', "<config>\n"]
     for i, p in enumerate(parts):
         backup = i + 1
@@ -262,7 +263,7 @@ def model_settings_xml(parts) -> str:
     out.append('    <metadata key="plater_id" value="1"/>\n')
     out.append('    <metadata key="plater_name" value="Plate 1"/>\n')
     out.append('    <metadata key="lock" value="false"/>\n')
-    out.append('    <metadata key="bed_type" value="Cool Plate"/>\n')
+    out.append('    <metadata key="bed_type" value="%s"/>\n' % bed_type)
     out.append('    <metadata key="thumbnail_file" value="Metadata/plate_1.png"/>\n')
     for i, p in enumerate(parts):
         out.append("    <model_instance>\n")
@@ -299,9 +300,9 @@ def project_settings() -> dict:
     最后写入工程保存的计算键与单色单盘后处理。"""
     with open(PROFILE_TEMPLATE, encoding="utf-8") as f:
         cfg = json.load(f)  # 真实导出：键集权威 + 纯默认键的值
-    machine = flattened("machine", "Bambu Lab X1 Carbon 0.4 nozzle")
-    process = flattened("process", "0.20mm Standard @BBL X1C")
-    filament = flattened("filament", "Bambu PLA Basic @BBL X1C")
+    machine = flattened("machine", PRINTER)
+    process = flattened("process", PROCESS)
+    filament = flattened("filament", FILAMENT)
     merged: dict = {}
     for src in (machine, process, filament):
         merged.update({k: v for k, v in src.items() if k not in PROFILE_META})
@@ -313,13 +314,14 @@ def project_settings() -> dict:
     n = 1  # 本工程单耗材
     # Bambu 保存工程时写入的计算键
     cfg["version"] = VERSION
-    cfg["print_settings_id"] = "0.20mm Standard @BBL X1C"
-    cfg["filament_settings_id"] = ["Bambu PLA Basic @BBL X1C"]
-    cfg["printer_settings_id"] = "Bambu Lab X1 Carbon 0.4 nozzle"
+    cfg["print_settings_id"] = PROCESS
+    cfg["filament_settings_id"] = [FILAMENT]
+    cfg["printer_settings_id"] = PRINTER
     # GUI 用这两个列表还原“系统 preset + 工程改动”
     cfg["inherits_group"] = [cfg["print_settings_id"], *[""] * n, cfg["printer_settings_id"]]
     cfg["different_settings_to_system"] = [""] + [""] * n + [""]
-    cfg.setdefault("curr_bed_type", "Cool Plate")
+    # A1 出厂即 Textured PEI 板：不用配置默认的 Cool Plate（35°C），用 65°C 粘得更牢
+    cfg["curr_bed_type"] = "Textured PEI Plate"
     cfg.setdefault("filament_colour", ["#00AE42"])
     # 单色单盘：purge 表 / prime tower 按数量裁剪（与 woolimi/bambu-3mf 同规则）
     cfg["wipe_tower_x"] = (cfg.get("wipe_tower_x") or ["15"])[:1]
@@ -409,7 +411,8 @@ def main():
         ("3D/Objects/object_2.model", sub_model_xml(parts[1], 3, 2).encode("utf-8")),
         ("Metadata/project_settings.config",
          json.dumps(cfg, ensure_ascii=False, separators=(",", ":")).encode("utf-8")),
-        ("Metadata/model_settings.config", model_settings_xml(parts).encode("utf-8")),
+        ("Metadata/model_settings.config",
+         model_settings_xml(parts, cfg.get("curr_bed_type", "Cool Plate")).encode("utf-8")),
         ("Metadata/slice_info.config", (
             '<?xml version="1.0" encoding="UTF-8"?>\n'
             "<config>\n"

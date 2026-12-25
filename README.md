@@ -13,9 +13,9 @@
 
 ## 3MF 内置配置
 
-- 打印机：Bambu Lab X1 Carbon 0.4 喷嘴
-- 工艺：0.20mm Standard @BBL X1C（层高 0.2、壁 2、填充 15%、无支撑）
-- 耗材：Bambu PLA Basic（Cool Plate，35°C）
+- 打印机：Bambu Lab A1 0.4 喷嘴
+- 工艺：0.20mm Standard @BBL A1（层高 0.2、壁 2、填充 15%、无支撑）
+- 耗材：Bambu PLA Basic（Textured PEI 板，65°C —— A1 出厂板）
 - 配置值来自 BambuStudio 官方仓库系统 profile 的完整展平，与 Bambu 自己保存工程时一致
 
 ## 重新生成
@@ -29,8 +29,8 @@ python3 -m venv .venv && .venv/bin/pip install pillow numpy lib3mf
   保存输出，依据 `src/libslic3r/Format/bbs_3mf.cpp`），并用 lib3mf 复验
 - `tools/make_print_3mf.py`：网格校验 + 排版预览图（输出纯标准 3MF，仅通用切片器用；
   MakerWorld 不收这种）
-- `tools/bambu_profiles/`：X1C 打印配置的 profile 继承链闭包（来自 bambulab/BambuStudio
-  v02.09.02.62）+ 真实 CLI 导出的 565 键清单（键覆盖对照）
+- `tools/bambu_profiles/`：A1 打印配置的 profile 继承链闭包（来自 bambulab/BambuStudio
+  v02.09.02.62）+ 真实 CLI 导出的 563 键清单（键覆盖对照）；`x1c.json` 为 X1C 同类清单备用
 
 换打印机型号时，把对应机型的 profile 闭包放进 `tools/bambu_profiles/BBL/`，
 改 `make_bambu_3mf.py` 里的机型/工艺/耗材名即可重新出文件。
